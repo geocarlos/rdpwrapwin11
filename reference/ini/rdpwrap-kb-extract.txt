@@ -1,0 +1,166 @@
+; Extract from rdpwrap-ini-kb.txt (upstream stascorp/rdpwrap, Updated=2018-10-10).
+; Kept: the generic HOW-TO notes and the annotated section of the newest build covered (10.0.17763.1, Win10 1809).
+; NOTE: Windows 11 24H2+ termsrv.dll no longer matches these instruction shapes; use as methodology only.
+
+[Main]
+; Last updated date
+Updated=2018-10-10
+; Address to log file (RDP Wrapper will write it, if exists)
+LogFile=\rdpwrap.txt
+; Hook SLPolicy API on Windows NT 6.0
+SLPolicyHookNT60=1
+; Hook SLPolicy API on Windows NT 6.1
+SLPolicyHookNT61=1
+
+[SLPolicy]
+; Allow Remote Connections
+TerminalServices-RemoteConnectionManager-AllowRemoteConnections=1
+; Allow Multiple Sessions
+TerminalServices-RemoteConnectionManager-AllowMultipleSessions=1
+; Allow Multiple Sessions (Application Server Mode)
+TerminalServices-RemoteConnectionManager-AllowAppServerMode=1
+; Allow Multiple Monitors
+TerminalServices-RemoteConnectionManager-AllowMultimon=1
+; Max User Sessions (0 = unlimited)
+TerminalServices-RemoteConnectionManager-MaxUserSessions=0
+; Max Debug Sessions (Windows 8, 0 = unlimited)
+TerminalServices-RemoteConnectionManager-ce0ad219-4670-4988-98fb-89b14c2f072b-MaxSessions=0
+; Max Sessions
+; 0 - logon not possible even from console
+; 1 - only one active user (console or remote)
+; 2 - allow concurrent sessions
+TerminalServices-RemoteConnectionManager-45344fe7-00e6-4ac6-9f01-d01fd4ffadfb-MaxSessions=2
+; Allow Advanced Compression with RDP 7 Protocol
+TerminalServices-RDP-7-Advanced-Compression-Allowed=1
+; IsTerminalTypeLocalOnly = 0
+TerminalServices-RemoteConnectionManager-45344fe7-00e6-4ac6-9f01-d01fd4ffadfb-LocalOnly=0
+; Max Sessions (hard limit)
+TerminalServices-RemoteConnectionManager-8dc86f1d-9969-4379-91c1-06fe1dc60575-MaxSessions=1000
+; Allow EasyPrint
+TerminalServices-DeviceRedirection-Licenses-TSEasyPrintAllowed=1
+; Allow PnP Redirection
+TerminalServices-DeviceRedirection-Licenses-PnpRedirectionAllowed=1
+; Allow Media Foundation plugins
+TerminalServices-DeviceRedirection-Licenses-TSMFPluginAllowed=1
+; Allow DWM Remoting
+TerminalServices-RemoteConnectionManager-UiEffects-DWMRemotingAllowed=1
+
+[PatchCodes]
+nop=90
+Zero=00
+jmpshort=EB
+nopjmp=90E9
+CDefPolicy_Query_edx_ecx=BA000100008991200300005E90
+CDefPolicy_Query_eax_rcx_jmp=B80001000089813806000090EB
+CDefPolicy_Query_eax_esi=B80001000089862003000090
+CDefPolicy_Query_eax_rdi=B80001000089873806000090
+CDefPolicy_Query_eax_ecx=B80001000089812003000090
+CDefPolicy_Query_eax_ecx_jmp=B800010000898120030000EB0E
+CDefPolicy_Query_eax_rcx=B80001000089813806000090
+CDefPolicy_Query_edi_rcx=BF0001000089B938060000909090
+
+[6.0.6000.16386]
+; HOW TO search CSessionArbitrationHelper::IsSingleSessionPerUserEnabled function in IDA Pro:
+; 1. Search text: CSessionArbitrationHelper::IsSingleSessionPerUserEnabled
+; 2. All xrefs will point to this function (in x64 version xref points to subroutine, so you need to go one level up)
+; 3. Go to first graph block and find memset, VersionInformation, call GetVersionExW, and so on
+
+; Patch CSessionArbitrationHelper::IsSingleSessionPerUserEnabled
+; Imagebase: 6F320000
+; .text:6F3360B9          lea     eax, [ebp+VersionInformation]
+; .text:6F3360BF          inc     ebx            <- nop
+; .text:6F3360C0          push    eax             ; lpVersionInformation
+; .text:6F3360C1          mov     [ebp+VersionInformation.dwOSVersionInfoSize], 11Ch
+; .text:6F3360CB          mov     [esi], ebx
+; .text:6F3360CD          call    ds:__imp__GetVersionExW@4 ; GetVersionExW(x)
+SingleUserPatch.x86=1
+SingleUserOffset.x86=160BF
+SingleUserCode.x86=nop
+; Imagebase: 7FF756E0000
+; .text:000007FF75745E38          lea     rcx, [rsp+198h+VersionInformation] ; lpVersionInformation
+; .text:000007FF75745E3D          mov     ebx, 1     <- 0
+; .text:000007FF75745E42          mov     [rsp+198h+VersionInformation.dwOSVersionInfoSize], 11Ch
+; .text:000007FF75745E4A          mov     [rdi], ebx
+; .text:000007FF75745E4C          call    cs:__imp_GetVersionExW
+SingleUserPatch.x64=1
+SingleUserOffset.x64=65E3E
+SingleUserCode.x64=Zero
+; HOW TO search CDefPolicy::Query function in IDA Pro:
+; 1. Search text: CDefPolicy::Query
+; 2. All xrefs will point to this function (in x64 version xref sometimes points to subroutine, so you need to go one level up)
+; 3. Go to first graph block and find cmp/jz instructions on the bottom of block
+
+; Patch CDefPolicy::Query
+; Original
+; .text:6F335CD8          cmp     edx, [ecx+320h]
+; .text:6F335CDE          pop     esi
+; .text:6F335CDF          jz      loc_6F3426F1
+; Changed
+; .text:6F335CD8          mov     edx, 100h
+; .text:6F335CDD          mov     [ecx+320h], edx
+; .text:6F335CE3          pop     esi
+; .text:6F335CE4          nop
+DefPolicyPatch.x86=1
+DefPolicyOffset.x86=15CD8
+DefPolicyCode.x86=CDefPolicy_Query_edx_ecx
+; Original
+; .text:000007FF7573C88F          mov     eax, [rcx+638h]
+; .text:000007FF7573C895          cmp     [rcx+63Ch], eax
+; .text:000007FF7573C89B          jnz     short loc_7FF7573C8B3
+; Changed
+; .text:000007FF7573C88F          mov     eax, 100h
+; .text:000007FF7573C894          mov     [rcx+638h], eax
+; .text:000007FF7573C89A          nop
+; .text:000007FF7573C89B          jmp     short loc_7FF7573C8B3
+DefPolicyPatch.x64=1
+DefPolicyOffset.x64=5C88F
+DefPolicyCode.x64=CDefPolicy_Query_eax_rcx_jmp
+
+[10.0.17763.1]
+; Patch CEnforcementCore::GetInstanceOfTSLicense
+LocalOnlyPatch.x86=1
+LocalOnlyOffset.x86=AF8E4
+LocalOnlyCode.x86=jmpshort
+LocalOnlyPatch.x64=1
+LocalOnlyOffset.x64=77941
+LocalOnlyCode.x64=jmpshort
+; Patch CSessionArbitrationHelperMgr::IsSingleSessionPerUserEnabled
+SingleUserPatch.x86=1
+SingleUserOffset.x86=4D505
+SingleUserCode.x86=nop
+SingleUserPatch.x64=1
+SingleUserOffset.x64=1322C
+SingleUserCode.x64=Zero
+; Patch CDefPolicy::Query
+DefPolicyPatch.x86=1
+DefPolicyOffset.x86=4BD09
+DefPolicyCode.x86=CDefPolicy_Query_eax_ecx
+DefPolicyPatch.x64=1
+DefPolicyOffset.x64=17F45
+DefPolicyCode.x64=CDefPolicy_Query_eax_rcx
+; Hook CSLQuery::Initialize
+SLInitHook.x86=1
+SLInitOffset.x86=5B02A
+SLInitFunc.x86=New_CSLQuery_Initialize
+SLInitHook.x64=1
+SLInitOffset.x64=1ABFC
+SLInitFunc.x64=New_CSLQuery_Initialize
+
+[10.0.17763.1-SLInit]
+bInitialized.x86      =CD798
+bServerSku.x86        =CD79C
+lMaxUserSessions.x86  =CD7A0
+bAppServerAllowed.x86 =CD7A8
+bRemoteConnAllowed.x86=CD7AC
+bMultimonAllowed.x86  =CD7B0
+ulMaxDebugSessions.x86=CD7B4
+bFUSEnabled.x86       =CD7B8
+
+bInitialized.x64      =ECAB0
+bServerSku.x64        =ECAB4
+lMaxUserSessions.x64  =ECAB8
+bAppServerAllowed.x64 =ECAC0
+bRemoteConnAllowed.x64=ECAC4
+bMultimonAllowed.x64  =ECAC8
+ulMaxDebugSessions.x64=ECACC
+bFUSEnabled.x64       =ECAD0

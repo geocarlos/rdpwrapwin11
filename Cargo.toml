@@ -1,0 +1,18 @@
+# RDP Wrapper for Windows 11 - Cargo workspace
+# See IMPLEMENTATION_PLAN.md for the overall design.
+#
+# Crates:
+#   offsetgen - reads the installed termsrv.dll, resolves the Terminal Services
+#               policy functions from Microsoft's public symbols, and reports
+#               their locations so an INI section can be generated. (Phase 1)
+#
+# Future crates (see plan): rdpwrap-dll (wrapper), rdpwrap-cli (installer).
+
+[workspace]
+resolver = "2"
+members = ["crates/offsetgen"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"

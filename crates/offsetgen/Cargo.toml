@@ -1,0 +1,16 @@
+[package]
+name = "offsetgen"
+description = "Resolve Terminal Services policy-function offsets from termsrv.dll symbols"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# PE parsing (version resource, debug directory / CodeView PDB reference)
+object = "0.36"
+# PDB symbol parsing
+pdb = "0.8"
+# Public symbol-server download (Microsoft msdl)
+reqwest = { version = "0.12", features = ["blocking"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
