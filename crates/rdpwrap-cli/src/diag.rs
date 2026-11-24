@@ -71,11 +71,11 @@ pub fn report(supported_note: &str) {
     println!("  Build support        : {supported_note}");
     println!(
         "  Memory integrity/HVCI: {}",
-        if hvci_enabled() { "ON — may block the unsigned wrapper DLL" } else { "off" }
+        if hvci_enabled() { "on (kernel-mode; does not gate this user-mode DLL)" } else { "off" }
     );
     match smart_app_control() {
-        Some(1) => println!("  Smart App Control    : ENFORCED — will likely block the unsigned DLL"),
-        Some(2) => println!("  Smart App Control    : evaluation mode — may block the DLL"),
+        Some(1) => println!("  Smart App Control    : ENFORCED — blocks the unsigned DLL (sign it or disable SAC)"),
+        Some(2) => println!("  Smart App Control    : evaluation mode — may block the unsigned DLL"),
         Some(0) => println!("  Smart App Control    : off"),
         _ => println!("  Smart App Control    : not present"),
     }
@@ -84,7 +84,9 @@ pub fn report(supported_note: &str) {
         if tamper_protection() { "on" } else { "off/unknown" }
     );
     println!(
-        "  Note: antivirus commonly quarantines rdpwrap.dll. If so, add an exclusion for\n\
-         \x20       the install directory yourself. This tool never disables security features."
+        "  Note: the main obstacle is antivirus. Defender flags rdpwrap.dll as RDPWrap by\n\
+         \x20       content, so add an exclusion for the install directory yourself before\n\
+         \x20       installing. HVCI is kernel-mode and does not block a user-mode service DLL;\n\
+         \x20       it is reported only for awareness. This tool never disables any of these."
     );
 }

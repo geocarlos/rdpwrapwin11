@@ -130,9 +130,11 @@ INI now carries `*Orig.x64` guards (`DefPolicyOrig=7514`, `LocalOnlyOrig=7444`,
 (elevated, confirm unless `--yes`, `--dry-run` supported). Builds clean; clippy
 clean. Verified the read-only paths on this machine: `status` reports
 svchost-hosted / not-installed / running / termsrv 10.0.26100.9818; `diagnose`
-reports Windows 11 Pro, **HVCI ON** (will likely block the unsigned DLL — the
-user must handle that), SAC off. `install --dry-run` confirms the source INI has
-the `[10.0.26100.9818]` section.
+reports Windows 11 Pro, HVCI on (kernel-mode — does NOT gate a user-mode service
+DLL; reported for awareness only), SAC off. The real runtime obstacle is
+antivirus (Defender flags rdpwrap.dll as RDPWrap by content) — add an exclusion
+for the install dir before installing. `install --dry-run` confirms the source
+INI has the `[10.0.26100.9818]` section.
 
 Modules: `admin.rs` (token elevation), `registry.rs` (ServiceDll get/set via
 winreg, REG_EXPAND_SZ; fDenyTSConnections/EnableConcurrentSessions/
@@ -153,12 +155,14 @@ LibraryLoader).
    Test ONLY in a disposable Win11 VM with a snapshot: deploy `rdpwrap.exe` +
    `rdpwrap.dll` + an `rdpwrap.ini` (from `reference/ini/`) in one folder, run
    `rdpwrap install` elevated, then validate concurrent sessions via
-   `mstsc /v:127.0.0.2`. Set `[Main] LogFile` to see the applied section. HVCI is
-   ON on the reference box — either test with it off in the VM or sign the DLL.
+   `mstsc /v:127.0.0.2`. Set `[Main] LogFile` to see the applied section. Add a
+   Defender exclusion for the install dir first (it flags rdpwrap.dll as RDPWrap).
+   HVCI being on does NOT block this user-mode DLL; only SAC (off here) or AV do.
 2. **Ship a real `rdpwrap.ini`.** Today the per-build section lives in
    `reference/ini/rdpwrap-win11-template.ini`. Decide whether the installer ships
    that file or generates it (see 3).
-3. **Optional:** code-sign the DLL (HVCI/SAC); `--update` for a configurable INI
+3. **Optional:** code-sign the DLL — helps only with SAC / SmartScreen and AV
+   friction (NOT HVCI, which is kernel-mode); `--update` for a configurable INI
    source (replace the dead 2018 GitHub URL); richer listener check
    (WinStationEnumerate) in `status`.
 

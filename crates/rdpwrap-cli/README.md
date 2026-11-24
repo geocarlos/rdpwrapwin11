@@ -46,8 +46,12 @@ want it off).
 
 - Needs elevation for changes; refuses otherwise.
 - Never disables antivirus, HVCI, Smart App Control, or tamper protection — it
-  detects and reports them. Expect AV to flag `rdpwrap.dll`; add an exclusion for
-  the install directory yourself.
+  detects and reports them.
+- The main obstacle is **antivirus**: Defender flags `rdpwrap.dll` as RDPWrap by
+  content, so add an exclusion for the install directory before installing. HVCI
+  (Memory Integrity) is kernel-mode and does **not** block a user-mode service
+  DLL — it is reported for awareness only. Smart App Control, if enforced, does
+  block unsigned user-mode binaries (it was off on the reference machine).
 - Fully reversible: `uninstall` restores `ServiceDll` to
   `%SystemRoot%\System32\termsrv.dll`.
 - **Test only in a disposable Windows 11 VM with a snapshot first.** A wrong
