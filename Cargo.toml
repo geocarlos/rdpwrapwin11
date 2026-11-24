@@ -9,12 +9,11 @@
 #   rdpwrap-dll - the service DLL (cdylib). Registered as TermService's
 #               ServiceDll; loads the real termsrv.dll and applies the
 #               INI-driven policy adjustments. (Phase 2)
-#
-# Future crates (see plan): rdpwrap-cli (installer).
+#   rdpwrap-cli - installer / uninstaller / status / diagnostics tool. (Phase 3)
 
 [workspace]
 resolver = "2"
-members = ["crates/offsetgen", "crates/rdpwrap-dll"]
+members = ["crates/offsetgen", "crates/rdpwrap-dll", "crates/rdpwrap-cli"]
 
 [workspace.package]
 version = "0.1.0"

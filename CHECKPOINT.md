@@ -1,6 +1,6 @@
 # Checkpoint — RDP Wrapper for Windows 11
 
-Last updated: 2026-11-24 (Phases 1 & 2 complete). Read this first to resume work.
+Last updated: 2026-11-24 (Phases 1–3 complete). Read this first to resume work.
 
 ## Goal
 
@@ -123,25 +123,51 @@ safe log default; panic=abort so no unwinding across the svchost FFI boundary.
 INI now carries `*Orig.x64` guards (`DefPolicyOrig=7514`, `LocalOnlyOrig=7444`,
 `SLInitOrig=40574881ECA0050000488B05`).
 
-## NEXT STEP (where to resume)
+## Phase 3 — DONE
 
-Phase 3 — `rdpwrap-cli` installer/uninstaller/updater. Port RDPWInst.dpr flow:
-1. Verify TermService is svchost-hosted; deploy `rdpwrap.dll` + `rdpwrap.ini`
-   to `%ProgramFiles%\RDP Wrapper\` (grant S-1-5-18 and S-1-5-6).
-2. Point `ServiceDll` (REG_EXPAND_SZ) at the wrapper; ensure CertPropSvc /
-   SessionEnv not disabled; restart the TermService host.
-3. Registry: `fDenyTSConnections=0`, Licensing Core
-   `EnableConcurrentSessions=1`, Winlogon `AllowMultipleTSSessions=1`.
-4. Firewall: 3389 TCP/UDP on the **Private profile / local subnet only** (never
-   profile=any). Keep NLA on.
-5. Detect+report (never disable) HVCI / Smart App Control / tamper protection /
-   AV; expect AV to flag the DLL (user adds the exclusion).
-6. Uninstall restores `ServiceDll` to `%SystemRoot%\System32\termsrv.dll`.
-7. Status command: service state, wrapper installed?, listener up
-   (WinStationEnumerate/WTSEnumerateSessions), build supported?
+`crates/rdpwrap-cli` (bin → `target/release/rdpwrap.exe`). Subcommands:
+`status` and `diagnose` (read-only, no admin); `install` and `uninstall`
+(elevated, confirm unless `--yes`, `--dry-run` supported). Builds clean; clippy
+clean. Verified the read-only paths on this machine: `status` reports
+svchost-hosted / not-installed / running / termsrv 10.0.26100.9818; `diagnose`
+reports Windows 11 Pro, **HVCI ON** (will likely block the unsigned DLL — the
+user must handle that), SAC off. `install --dry-run` confirms the source INI has
+the `[10.0.26100.9818]` section.
 
-TEST Phase 2+3 ONLY in a disposable Win11 VM with a snapshot. Validate with
-`mstsc /v:127.0.0.2`; the wrapper log (if LogFile set) shows the applied section.
+Modules: `admin.rs` (token elevation), `registry.rs` (ServiceDll get/set via
+winreg, REG_EXPAND_SZ; fDenyTSConnections/EnableConcurrentSessions/
+AllowMultipleTSSessions), `service.rs` (SCM: state, auto-start, graceful restart
+stopping+restarting active dependents — never kills processes), `deploy.rs`
+(create dir + icacls grant S-1-5-18/S-1-5-6, copy/remove files), `firewall.rs`
+(netsh, 3389 TCP/UDP, **Private profile + localsubnet only**), `diag.rs`
+(read-only HVCI/SAC/tamper/edition; edition corrected to Win11 via build>=22000
+since ProductName still says "Windows 10"), `termsrv.rs` (version + INI-section
+check), `main.rs`.
+
+Deps: clap, winreg 0.52, windows-sys 0.59 (Services/Security/Threading/
+LibraryLoader).
+
+## REMAINING WORK / where to resume
+
+1. **Runtime validation (critical, not yet done).** Install has NEVER been run.
+   Test ONLY in a disposable Win11 VM with a snapshot: deploy `rdpwrap.exe` +
+   `rdpwrap.dll` + an `rdpwrap.ini` (from `reference/ini/`) in one folder, run
+   `rdpwrap install` elevated, then validate concurrent sessions via
+   `mstsc /v:127.0.0.2`. Set `[Main] LogFile` to see the applied section. HVCI is
+   ON on the reference box — either test with it off in the VM or sign the DLL.
+2. **Ship a real `rdpwrap.ini`.** Today the per-build section lives in
+   `reference/ini/rdpwrap-win11-template.ini`. Decide whether the installer ships
+   that file or generates it (see 3).
+3. **Phase 4 — integrate offsetgen into install** (plan §4.3): when no INI
+   section matches the running build, run the resolver to generate one instead of
+   failing. offsetgen already resolves + disassembles; add INI emission + wire it
+   into `rdpwrap install`.
+4. **Optional:** code-sign the DLL (HVCI/SAC); `--update` for a configurable INI
+   source (replace the dead 2018 GitHub URL); richer listener check
+   (WinStationEnumerate) in `status`.
+
+CertPropSvc/SessionEnv "not disabled" check from RDPWInst.dpr was NOT ported
+(they are not disabled by default on Win11); add if a target machine has them off.
 
 ## Hard rules / cautions
 
