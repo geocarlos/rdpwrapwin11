@@ -114,5 +114,59 @@ Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM
 - This is for authorized use on your own machines. It relies on Microsoft's
   public symbols and ordinary documented Win32 APIs.
 
+## Origin, scope, and how it was built
+
+### Derived from RDP Wrapper Library
+
+This project is derived from **[stascorp/rdpwrap](https://github.com/stascorp/rdpwrap)**
+(the "RDP Wrapper Library" by Stas'M Corp.), which pioneered the approach of
+wrapping TermService's `ServiceDll` to lift the concurrent-session limit without
+patching `termsrv.dll` on disk. That project is licensed under Apache-2.0; this
+one keeps the same license (see [`LICENSE`](LICENSE)) and the same INI schema, so
+community INIs and this project's generated sections stay interchangeable. The
+original C++/Delphi sources are kept under [`reference/`](reference/) as the
+specification we worked from.
+
+### Why this is not a fork
+
+A GitHub fork would imply carrying the upstream codebase forward. It doesn't,
+and wouldn't make sense to:
+
+- It is a **ground-up rewrite in Rust**, sharing none of the original Pascal/C++
+  source — only the idea, the INI format, and the Win32 mechanics.
+- The architecture is different. The central problem that killed the original on
+  modern Windows — a hand-maintained table of per-build offsets that always lags
+  behind monthly `termsrv.dll` updates — is solved here by **deriving offsets
+  from Microsoft's public symbols** (`offsetgen`) and having the installer
+  **self-generate** a build's INI section when it's unknown. The upstream has no
+  equivalent.
+- It drops a large part of the original: all x86 code paths, WOW64 handling, and
+  the Windows Vista/7/8 `slc.dll` SL-policy hooks — none of which apply to
+  Windows 11.
+- It adds safety the original lacked: original-byte verification and bounds
+  checks before any patch, a call-original-then-override licensing hook, and a
+  fully reversible installer.
+
+So it is a clean re-implementation *informed by* and *compatible with* the
+original, not a continuation of its code.
+
+### Windows 11 only, x64 only
+
+This was written for and tested on **Windows 11 Pro x64**. There is no 32-bit
+Windows 11, and the legacy-OS code from the original is intentionally gone. It
+has no design accommodation for Windows 10 or earlier; use the original project
+for those.
+
+### Built with Claude Code
+
+Development relied heavily on **[Claude Code](https://claude.com/claude-code)**
+(Anthropic's agentic coding tool) — from reverse-engineering `termsrv.dll` and
+deriving the patch offsets, through implementing all four Rust crates, to
+scripting and running the Hyper-V VM that validated the end-to-end install. The
+work was done interactively with a human in the loop reviewing and directing
+each step.
+
+---
+
 See [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) for the full design and
 [`CHECKPOINT.md`](CHECKPOINT.md) for current state and the derived offsets.
