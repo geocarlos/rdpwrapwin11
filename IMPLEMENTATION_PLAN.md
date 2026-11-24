@@ -113,11 +113,15 @@ format example only.
   redirection handling, and x86 binaries.
 - `rfxvmt.dll` missing on some editions caused "listener not working"
   historically -- keep the check.
-- Memory integrity / HVCI, Smart App Control, and tamper protection can block or
-  flag an unsigned service DLL. The installer must detect and clearly report
-  these rather than fail opaquely. It must not try to turn them off.
-- Antivirus commonly quarantines `rdpwrap.dll` -- document an exclusion step the
-  user performs themselves; never work around detection silently.
+- Smart App Control (when enforced) can block an unsigned user-mode service DLL;
+  tamper protection guards Defender's own settings. Memory integrity / HVCI is
+  *kernel-mode* code integrity and does NOT gate a user-mode DLL like
+  `rdpwrap.dll`, so it is reported for awareness but is not an obstacle here. The
+  installer must detect and clearly report all of these rather than fail
+  opaquely, and must not try to turn them off.
+- Antivirus is the real obstacle: Defender flags `rdpwrap.dll` as RDPWrap by
+  content (signing does not change that). Document an exclusion step the user
+  performs themselves; never work around detection silently.
 
 ## 4. Proposed architecture (Rust, x64)
 
@@ -247,8 +251,10 @@ Removes the manual-maintenance bottleneck.
 
 ### Risks
 - A wrong offset crashes the Terminal Services host. Always test in a VM.
-- Security features (HVCI, Smart App Control, tamper protection, AV) may block
-  the service DLL. Detect and report; do not disable them.
+- Security features may interfere: antivirus can quarantine the service DLL and
+  enforced Smart App Control can block it; HVCI is kernel-mode and does not gate
+  a user-mode DLL (reported for awareness). Detect and report all; do not disable
+  them.
 - Enabling concurrent RDP sessions on a client edition may conflict with the
   Windows licence terms; upstream says there is no definitive answer. That is the
   user's call, and the README should say so.
