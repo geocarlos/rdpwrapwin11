@@ -14,3 +14,5 @@ pdb = "0.8"
 reqwest = { version = "0.12", features = ["blocking"] }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+# x64 disassembly of the located functions (read-only analysis)
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder", "intel", "instr_info"] }

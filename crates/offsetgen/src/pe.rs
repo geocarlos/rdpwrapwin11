@@ -129,7 +129,7 @@ fn parse_rsds(data: &[u8], off: usize) -> Option<PdbRef> {
 
 // --- small helpers ---------------------------------------------------------
 
-fn rva_to_offset(pe: &PeFile64, rva: u32) -> Option<usize> {
+pub fn rva_to_offset(pe: &PeFile64, rva: u32) -> Option<usize> {
     for s in pe.section_table().iter() {
         let va = s.virtual_address.get(LE);
         let vsz = s.virtual_size.get(LE);

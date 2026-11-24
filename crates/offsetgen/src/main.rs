@@ -7,6 +7,7 @@
 //! file, service, or running process. Producing the final INI patch section and
 //! installing anything are later, separate steps.
 
+mod disasm;
 mod pe;
 mod symbols;
 mod symsrv;
@@ -40,6 +41,11 @@ struct Args {
     /// Debug: dump every symbol whose name contains this text, then exit.
     #[arg(long)]
     grep: Option<String>,
+
+    /// Debug: disassemble a target function (INI purpose such as `DefPolicy`,
+    /// or a hex RVA such as `0xA9730`) using its .pdata bounds, then exit.
+    #[arg(long)]
+    disasm: Option<String>,
 }
 
 fn main() -> Result<()> {
@@ -84,6 +90,21 @@ fn main() -> Result<()> {
     }
 
     let resolved = symbols::resolve(&pdb_path)?;
+
+    if let Some(what) = &args.disasm {
+        let rva = match resolved.functions.get(what.as_str()) {
+            Some(r) => *r,
+            None => u32::from_str_radix(what.trim_start_matches("0x").trim_start_matches("0X"), 16)
+                .with_context(|| format!("{what} is neither a known purpose nor a hex RVA"))?,
+        };
+        let pe = object::read::pe::PeFile64::parse(&*bytes)?;
+        let (b, e) = disasm::function_bounds(&pe, &bytes, rva)?;
+        let names = symbols::all_names(&pdb_path)?;
+        let label = names.get(&b).map(String::as_str).unwrap_or("?");
+        println!("\n# disassembly {b:X}..{e:X} ({} bytes)  {label}", e - b);
+        disasm::print(&pe, &bytes, b, e, &names)?;
+        return Ok(());
+    }
 
     println!("\n# resolved functions (RVA)");
     for (purpose, rva) in &resolved.functions {

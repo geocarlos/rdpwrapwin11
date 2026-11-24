@@ -42,7 +42,16 @@ cargo run --release
 # or point at a specific copy / an offline cache
 cargo run --release -- --dll C:\path\to\termsrv.dll
 cargo run --release -- --offline --symcache .\symcache
+
+# read-only analysis helpers (print and exit):
+cargo run --release -- --grep DefPolicy        # dump matching PDB symbols
+cargo run --release -- --disasm DefPolicy       # disassemble a target function
+cargo run --release -- --disasm 0xA9730         #   ...by purpose name or hex RVA
 ```
+
+`--disasm` bounds the function with its `.pdata` RUNTIME_FUNCTION entry and
+annotates branch / RIP-relative targets with PDB names. It is how the per-build
+INI patch offsets were derived (see `../../CHECKPOINT.md`).
 
 Expected first-run output on the reference machine: file version
 `10.0.26100.9818`, pdb `termsrv.pdb`, signature `7768F6CC2D688C3A1381D512BCF278301`,

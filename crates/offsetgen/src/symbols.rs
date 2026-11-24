@@ -99,6 +99,29 @@ pub fn dump_matching(pdb_path: &std::path::Path, needle: &str) -> Result<()> {
     Ok(())
 }
 
+/// Map of RVA -> symbol name for every public/data/procedure symbol. Used to
+/// annotate disassembly. When several names share an RVA the first wins.
+pub fn all_names(pdb_path: &std::path::Path) -> Result<BTreeMap<u32, String>> {
+    let file = File::open(pdb_path)?;
+    let mut pdb = PDB::open(file)?;
+    let address_map = pdb.address_map()?;
+    let symbol_table = pdb.global_symbols()?;
+    let mut symbols = symbol_table.iter();
+    let mut out = BTreeMap::new();
+    while let Some(symbol) = symbols.next()? {
+        let (name, offset) = match symbol.parse() {
+            Ok(SymbolData::Public(p)) => (p.name.to_string(), p.offset),
+            Ok(SymbolData::Data(d)) => (d.name.to_string(), d.offset),
+            Ok(SymbolData::Procedure(p)) => (p.name.to_string(), p.offset),
+            _ => continue,
+        };
+        if let Some(r) = offset.to_rva(&address_map) {
+            out.entry(r.0).or_insert_with(|| name.into_owned());
+        }
+    }
+    Ok(out)
+}
+
 /// Open a PDB file and resolve all known targets. `image_base_rva` resolution
 /// is done via the PDB's own address map so the values are true RVAs.
 pub fn resolve(pdb_path: &std::path::Path) -> Result<Resolved> {

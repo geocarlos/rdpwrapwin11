@@ -1,6 +1,6 @@
 # Checkpoint — RDP Wrapper for Windows 11
 
-Last updated: 2026-11-24. Read this first to resume work.
+Last updated: 2026-11-24 (Phase 1 complete). Read this first to resume work.
 
 ## Goal
 
@@ -79,21 +79,38 @@ Licensing globals (for the `[ver-SLInit]` INI block):
 | ulMaxDebugSessions | 0x135378 |
 | bFUSEnabled        | 0x13537C |
 
+## Phase 1 step 4 — DONE
+
+`offsetgen` gained a read-only `--disasm <purpose|0xRVA>` mode (uses `.pdata`
+RUNTIME_FUNCTION bounds + `iced-x86`, annotates branch/RIP targets from the PDB;
+`crates/offsetgen/src/disasm.rs`). All four functions disassembled; the INI
+section `[10.0.26100.9818]` + `[10.0.26100.9818-SLInit]` is now written (no
+longer commented out) in `reference/ini/rdpwrap-win11-template.ini`.
+
+Derived patch sites (image-base RVAs):
+| Patch      | Offset  | Original bytes | Edit        | Enabled | Notes                         |
+|------------|---------|----------------|-------------|---------|-------------------------------|
+| DefPolicy  | 0xA9787 | 75 14          | 75->EB (jmp)| yes     | jne->jmp, limit gate always passes |
+| SingleUser | 0xCD890 | 48 89 5C 24 08…| Zero        | no      | default already 0 on Pro; optional |
+| LocalOnly  | 0x9FA61 | 74 44          | 74->EB (jmp)| no      | Home-only; bypass IsLicenseTypeLocalOnly |
+| SLInit     | 0xC0798 | (whole-func)   | hook        | yes     | writes -SLInit globals        |
+
+CDefPolicy::Query: at func+0x54 `cmp r8d,r9d` (r8d=[rcx+63Ch]=InUse,
+r9d=[rcx+638h]=MaxAllowed, confirmed by the "InUse=%d, MaxAllowed=%d" string);
+func+0x57 `jne` → success. Original only fails when InUse==MaxAllowed, so a
+1-byte opcode flip (jne→jmp) at 0xA9787 removes the limit. Only DefPolicy +
+SLInit are enabled; on Pro that is sufficient.
+
 ## NEXT STEP (where to resume)
 
-Phase 1, step 4 — turn resolved RVAs into the exact INI patch section:
-1. Disassemble `CDefPolicy::Query` at RVA 0xA9730 (add `iced-x86` to offsetgen,
-   read bytes straight from termsrv.dll `.text`). The Win10 patch recipe does
-   NOT match this build (confirmed earlier by byte scan), so derive the minimal
-   edit fresh: find the "max connections" compare/branch and the replacement
-   bytes + the in-function offset. Record expected original bytes for a safety
-   check before any write.
-2. Do the same for `IsSingleSessionPerUserEnabled` (0xCD890) — force result 0.
-3. Emit a `[10.0.26100.9818]` + `[10.0.26100.9818-SLInit]` section in the
-   existing INI format (template at `reference/ini/rdpwrap-win11-template.ini`).
-4. Only then build Phase 2 (`rdpwrap-dll` wrapper) and Phase 3 (`rdpwrap-cli`
-   installer). Reproduce the install/registry/firewall steps from
-   `reference/installer/RDPWInst.dpr`.
+Phase 2 — `rdpwrap-dll` wrapper, then Phase 3 — `rdpwrap-cli` installer:
+1. Installer MUST read the documented original bytes at each offset and refuse
+   to write on mismatch (upper+lower bound checked). Original bytes above.
+2. Reproduce install/registry/firewall steps from
+   `reference/installer/RDPWInst.dpr` (firewall: 3389 Private profile / local
+   subnet only; keep NLA).
+3. Port the C++ wrapper (`reference/cpp-wrapper/`) fixing the bugs listed below;
+   SLInit hook should call-original-then-override, not replace wholesale.
 
 ## Hard rules / cautions
 
