@@ -1,6 +1,6 @@
 # Checkpoint — RDP Wrapper for Windows 11
 
-Last updated: 2026-11-24 (Phase 1 complete). Read this first to resume work.
+Last updated: 2026-11-24 (Phases 1 & 2 complete). Read this first to resume work.
 
 ## Goal
 
@@ -101,16 +101,47 @@ func+0x57 `jne` → success. Original only fails when InUse==MaxAllowed, so a
 1-byte opcode flip (jne→jmp) at 0xA9787 removes the limit. Only DefPolicy +
 SLInit are enabled; on Pro that is sufficient.
 
+## Phase 2 — DONE
+
+`crates/rdpwrap-dll` (cdylib → `target/release/rdpwrap.dll`). Registered as
+TermService's ServiceDll; on first `ServiceMain`/`SvchostPushServiceGlobals`
+call it loads the real termsrv.dll, reads its file version, looks up the INI
+section, freezes threads, applies patches, forwards. Exports pinned to exactly
+`ServiceMain` + `SvchostPushServiceGlobals` via `rdpwrap.def` + `build.rs`.
+Builds clean; clippy clean; INI parser unit-tested (`cargo test -p rdpwrap-dll`).
+
+Modules: `ini.rs` (dependency-free INI reader), `log.rs` (opt-in, OFF unless
+`[Main] LogFile` set — no more drive-root default), `sys.rs` (version/path,
+guarded VirtualProtect writes, thread freeze with correct NULL check on
+OpenThread), `patch.rs` (byte patches + SLInit hook), `lib.rs` (exports + Hook,
+thread-safe `std::sync::Once` guard).
+
+Bug fixes from the plan applied: original-byte verification + upper-bound check
+before any write (refuse on mismatch); OpenThread NULL vs INVALID_HANDLE_VALUE;
+SLInit hook call-original-then-override (un-hook/call/re-hook, not wholesale);
+safe log default; panic=abort so no unwinding across the svchost FFI boundary.
+INI now carries `*Orig.x64` guards (`DefPolicyOrig=7514`, `LocalOnlyOrig=7444`,
+`SLInitOrig=40574881ECA0050000488B05`).
+
 ## NEXT STEP (where to resume)
 
-Phase 2 — `rdpwrap-dll` wrapper, then Phase 3 — `rdpwrap-cli` installer:
-1. Installer MUST read the documented original bytes at each offset and refuse
-   to write on mismatch (upper+lower bound checked). Original bytes above.
-2. Reproduce install/registry/firewall steps from
-   `reference/installer/RDPWInst.dpr` (firewall: 3389 Private profile / local
-   subnet only; keep NLA).
-3. Port the C++ wrapper (`reference/cpp-wrapper/`) fixing the bugs listed below;
-   SLInit hook should call-original-then-override, not replace wholesale.
+Phase 3 — `rdpwrap-cli` installer/uninstaller/updater. Port RDPWInst.dpr flow:
+1. Verify TermService is svchost-hosted; deploy `rdpwrap.dll` + `rdpwrap.ini`
+   to `%ProgramFiles%\RDP Wrapper\` (grant S-1-5-18 and S-1-5-6).
+2. Point `ServiceDll` (REG_EXPAND_SZ) at the wrapper; ensure CertPropSvc /
+   SessionEnv not disabled; restart the TermService host.
+3. Registry: `fDenyTSConnections=0`, Licensing Core
+   `EnableConcurrentSessions=1`, Winlogon `AllowMultipleTSSessions=1`.
+4. Firewall: 3389 TCP/UDP on the **Private profile / local subnet only** (never
+   profile=any). Keep NLA on.
+5. Detect+report (never disable) HVCI / Smart App Control / tamper protection /
+   AV; expect AV to flag the DLL (user adds the exclusion).
+6. Uninstall restores `ServiceDll` to `%SystemRoot%\System32\termsrv.dll`.
+7. Status command: service state, wrapper installed?, listener up
+   (WinStationEnumerate/WTSEnumerateSessions), build supported?
+
+TEST Phase 2+3 ONLY in a disposable Win11 VM with a snapshot. Validate with
+`mstsc /v:127.0.0.2`; the wrapper log (if LogFile set) shows the applied section.
 
 ## Hard rules / cautions
 

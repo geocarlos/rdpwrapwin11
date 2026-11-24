@@ -1,0 +1,7 @@
+; Export table for the RDP Wrapper service DLL. svchost loads this DLL as
+; TermService's ServiceDll and calls these two entry points by name; pinning
+; them here keeps the export table to exactly what the service loader expects.
+LIBRARY rdpwrap
+EXPORTS
+    ServiceMain
+    SvchostPushServiceGlobals

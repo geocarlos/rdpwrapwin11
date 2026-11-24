@@ -1,0 +1,24 @@
+[package]
+name = "rdpwrap-dll"
+description = "RDP Wrapper service DLL for Windows 11 (x64) - loads termsrv.dll and applies INI-driven policy adjustments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# Registered as TermService's ServiceDll; svchost calls our ServiceMain /
+# SvchostPushServiceGlobals exports (pinned in rdpwrap.def).
+name = "rdpwrap"
+crate-type = ["cdylib"]
+
+[dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_Storage_FileSystem",
+    "Win32_Security",
+] }
