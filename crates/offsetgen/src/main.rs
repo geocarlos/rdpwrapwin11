@@ -8,6 +8,7 @@
 //! installing anything are later, separate steps.
 
 mod disasm;
+mod emit;
 mod pe;
 mod symbols;
 mod symsrv;
@@ -46,6 +47,15 @@ struct Args {
     /// or a hex RVA such as `0xA9730`) using its .pdata bounds, then exit.
     #[arg(long)]
     disasm: Option<String>,
+
+    /// Emit a ready-to-use INI section for this build (derives the DefPolicy
+    /// patch site + original-byte guards), then exit. Writes to --out or stdout.
+    #[arg(long)]
+    emit_ini: bool,
+
+    /// Destination file for --emit-ini (default: stdout).
+    #[arg(long)]
+    out: Option<PathBuf>,
 }
 
 fn main() -> Result<()> {
@@ -103,6 +113,20 @@ fn main() -> Result<()> {
         let label = names.get(&b).map(String::as_str).unwrap_or("?");
         println!("\n# disassembly {b:X}..{e:X} ({} bytes)  {label}", e - b);
         disasm::print(&pe, &bytes, b, e, &names)?;
+        return Ok(());
+    }
+
+    if args.emit_ini {
+        let pe = object::read::pe::PeFile64::parse(&*bytes)?;
+        let section = emit::build_section(&id.file_version, &resolved, &pe, &bytes)?;
+        match &args.out {
+            Some(path) => {
+                std::fs::write(path, &section)
+                    .with_context(|| format!("write {}", path.display()))?;
+                eprintln!("[+] wrote INI section for {} -> {}", id.file_version, path.display());
+            }
+            None => print!("{section}"),
+        }
         return Ok(());
     }
 

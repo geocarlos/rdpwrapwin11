@@ -242,6 +242,23 @@ fn cmd_install(a: InstallArgs) -> i32 {
     println!("[+] Install directory ready: {}", deploy::install_dir().display());
     if let Err(e) = deploy::copy_files(&src_dll, &src_ini) { return fail("copy files", e); }
     println!("[+] Copied rdpwrap.dll and rdpwrap.ini");
+
+    // If the deployed INI has no section for this build, try to generate one
+    // with offsetgen (needs public symbols) and append it. The wrapper's
+    // original-byte guards keep a wrong section from being applied.
+    if let Some(ver) = &ver {
+        if !termsrv::ini_has_section(&deploy::ini_path(), ver) {
+            match generate_section_into(&deploy::ini_path()) {
+                Ok(true) => println!("[+] Generated INI section for {ver} via offsetgen"),
+                Ok(false) => println!(
+                    "[!] No INI section for {ver} and offsetgen not found beside the exe.\n\
+                     \x20   The wrapper will load but apply no patch until a section is added."
+                ),
+                Err(e) => println!("[!] Could not generate a section for {ver}: {e}"),
+            }
+        }
+    }
+
     if let Err(e) = registry::set_service_dll(&dest_dll.to_string_lossy()) { return fail("set ServiceDll", e); }
     println!("[+] ServiceDll -> {}", dest_dll.display());
     if let Err(e) = registry::configure_terminal_server(true) { return fail("configure Terminal Server", e); }
@@ -305,4 +322,40 @@ fn cmd_uninstall(a: UninstallArgs) -> i32 {
 fn fail(what: &str, err: impl std::fmt::Display) -> i32 {
     eprintln!("[-] {what}: {err}");
     1
+}
+
+/// Run `offsetgen --emit-ini` (if found beside this exe) and append the section
+/// to `ini_path`. Returns Ok(false) if offsetgen is not present.
+fn generate_section_into(ini_path: &std::path::Path) -> Result<bool, String> {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .ok_or("cannot resolve executable directory")?;
+    let offsetgen = exe_dir.join("offsetgen.exe");
+    if !offsetgen.exists() {
+        return Ok(false);
+    }
+    let tmp = std::env::temp_dir().join("rdpwrap-section.ini");
+    let status = std::process::Command::new(&offsetgen)
+        .arg("--dll")
+        .arg(termsrv_path())
+        .arg("--emit-ini")
+        .arg("--out")
+        .arg(&tmp)
+        .status()
+        .map_err(|e| format!("run offsetgen: {e}"))?;
+    if !status.success() {
+        return Err(format!("offsetgen exited with {status}"));
+    }
+    let section = std::fs::read_to_string(&tmp).map_err(|e| format!("read generated section: {e}"))?;
+    let _ = std::fs::remove_file(&tmp);
+
+    let mut existing = std::fs::read_to_string(ini_path).unwrap_or_default();
+    if !existing.ends_with('\n') {
+        existing.push('\n');
+    }
+    existing.push('\n');
+    existing.push_str(&section);
+    std::fs::write(ini_path, existing).map_err(|e| format!("append section: {e}"))?;
+    Ok(true)
 }

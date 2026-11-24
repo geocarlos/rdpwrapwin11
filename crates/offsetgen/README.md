@@ -47,7 +47,20 @@ cargo run --release -- --offline --symcache .\symcache
 cargo run --release -- --grep DefPolicy        # dump matching PDB symbols
 cargo run --release -- --disasm DefPolicy       # disassemble a target function
 cargo run --release -- --disasm 0xA9730         #   ...by purpose name or hex RVA
+
+# emit a ready-to-use INI section for the running build (Phase 4):
+cargo run --release -- --emit-ini               # section to stdout
+cargo run --release -- --emit-ini --out sec.ini # clean section to a file
 ```
+
+`--emit-ini` derives the `DefPolicy` patch site from disassembly (the InUse vs
+MaxAllowed compare + the short conditional branch that guards the failure path)
+and writes it with an `*Orig.x64` guard of the exact original bytes, plus the
+`SLInit` hook + licensing-globals block. `DefPolicy` and `SLInit` are enabled;
+`SingleUser` / `LocalOnly` are emitted disabled (not auto-enabled without the
+same confidence). With `--out`, only the section is written to the file (the
+inspection header stays on stdout), so `rdpwrap install` can append it directly.
+A site that cannot be derived unambiguously is an error, never a guess.
 
 `--disasm` bounds the function with its `.pdata` RUNTIME_FUNCTION entry and
 annotates branch / RIP-relative targets with PDB names. It is how the per-build

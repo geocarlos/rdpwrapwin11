@@ -1,6 +1,6 @@
 # Checkpoint — RDP Wrapper for Windows 11
 
-Last updated: 2026-11-24 (Phases 1–3 complete). Read this first to resume work.
+Last updated: 2026-11-24 (Phases 1–4 complete). Read this first to resume work.
 
 ## Goal
 
@@ -158,13 +158,34 @@ LibraryLoader).
 2. **Ship a real `rdpwrap.ini`.** Today the per-build section lives in
    `reference/ini/rdpwrap-win11-template.ini`. Decide whether the installer ships
    that file or generates it (see 3).
-3. **Phase 4 — integrate offsetgen into install** (plan §4.3): when no INI
-   section matches the running build, run the resolver to generate one instead of
-   failing. offsetgen already resolves + disassembles; add INI emission + wire it
-   into `rdpwrap install`.
-4. **Optional:** code-sign the DLL (HVCI/SAC); `--update` for a configurable INI
+3. **Optional:** code-sign the DLL (HVCI/SAC); `--update` for a configurable INI
    source (replace the dead 2018 GitHub URL); richer listener check
    (WinStationEnumerate) in `status`.
+
+## Phase 4 — DONE
+
+offsetgen gained `--emit-ini [--out PATH]` (`crates/offsetgen/src/emit.rs`): it
+**derives** the DefPolicy patch site from disassembly — the InUse/MaxAllowed
+`cmp r32,r32` whose operands both trace to memory loads, immediately followed by
+a 2-byte conditional branch — and flips that branch (jmpshort). It writes the
+section with `*Orig.x64` byte guards, the SLInit hook + prologue guard, and the
+globals block; DefPolicy+SLInit enabled, SingleUser/LocalOnly disabled (not
+auto-enabled). An ambiguous/absent site is an error, never a guess. Verified:
+the auto-generated section byte-for-byte matches the hand-derived Phase-1 values
+(DefPolicyOffset=A9787, Orig=7514, SLInitOrig=40574881ECA0050000488B05, all
+global RVAs). With `--out`, only the clean section goes to the file.
+
+`rdpwrap install` now self-generates: if the deployed rdpwrap.ini lacks a
+section for the running termsrv build, it runs `offsetgen.exe` (if present
+beside `rdpwrap.exe`) with `--emit-ini --out <tmp>` and appends the result
+(`generate_section_into` in `crates/rdpwrap-cli/src/main.rs`). Ship offsetgen.exe
+alongside rdpwrap.exe to enable this; the wrapper's orig-byte guards keep a wrong
+section from ever being applied. offsetgen needs the public PDB (network unless
+cached in `symcache/`).
+
+Note: a benign build warning — rdpwrap.dll and rdpwrap.exe both derive
+`rdpwrap.pdb` (output filename collision on the .pdb only; the real artifacts are
+distinct). Cosmetic; resolve later by renaming a target's pdb if it ever hard-errors.
 
 CertPropSvc/SessionEnv "not disabled" check from RDPWInst.dpr was NOT ported
 (they are not disabled by default on Win11); add if a target machine has them off.
