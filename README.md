@@ -10,10 +10,14 @@ Windows 10 1809 and no longer works on Windows 11. It does **not** modify
 `termsrv.dll` on disk; it wraps the service and adjusts a few policy checks in
 memory at load time, driven by a per-build INI section.
 
-> **Status: builds complete, runtime untested.** All four components compile and
-> their read-only paths are verified, but an actual install has never been run.
-> A wrong offset crashes the Terminal Services host — **only test in a disposable
-> Windows 11 VM with a snapshot.** See [Safety](#safety).
+> **Status: validated in a VM.** All four components build, and the full flow was
+> verified in a disposable Hyper-V Windows 11 Pro VM (build 10.0.26100.9444):
+> `install` auto-generated the offsets with `offsetgen`, applied the patch without
+> crashing TermService, and two concurrent RDP sessions ran at once. A wrong
+> offset still crashes the Terminal Services host — **only run this in a disposable
+> Windows 11 VM with a snapshot** until you've verified your build. See
+> [Safety](#safety). Build with the static CRT (`.cargo/config.toml`, included) or
+> the binaries need the VC++ redistributable on a clean Windows.
 
 ## How it works
 
@@ -53,6 +57,10 @@ cargo build --release
 ```
 
 ## Use (in a test VM)
+
+Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM:
+`new-test-vm.ps1` (create VM + snapshot) and `install-win11-unattended.ps1`
+(apply Windows with no interactive keypress, for when VMConnect input misbehaves).
 
 1. Put `rdpwrap.exe`, `rdpwrap.dll`, `offsetgen.exe`, and an `rdpwrap.ini`
    (from [`reference/ini/`](reference/ini/)) together in one folder.

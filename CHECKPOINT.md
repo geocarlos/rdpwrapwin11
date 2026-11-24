@@ -1,6 +1,27 @@
 # Checkpoint — RDP Wrapper for Windows 11
 
-Last updated: 2026-11-24 (Phases 1–4 complete). Read this first to resume work.
+Last updated: 2026-11-24 (Phases 1–4 complete; VALIDATED in a VM). Read this first to resume work.
+
+## ✅ End-to-end validation (2026-11-24)
+
+Tested in a disposable Hyper-V Win11 Pro VM (built via `scripts/`). The VM's
+termsrv was **10.0.26100.9444** — a DIFFERENT build from the dev machine's
+26100.9818 — so the bundled INI had no section and `rdpwrap install` **auto-ran
+offsetgen**, which downloaded this build's symbols and generated a section live.
+The install applied without crashing TermService, and **two concurrent sessions
+worked**: `quser` showed `tester` (console) and `tester2` (rdp-tcp#1) both Active
+at once. Wrapper log confirmed, with no REFUSED (orig-byte guards passed):
+
+- `Patch CDefPolicy::Query: wrote EB at 0xA3527`
+- `SLInit: hooked CSLQuery::Initialize at 0xBA448` (hook fired, globals written)
+
+These offsets differ from the dev build's (0xA9787 / 0xC0798), proving offsetgen
+derives build-specific offsets. The self-healing Phase-4 pipeline works on a
+build we never developed against — the central design goal.
+
+Build note: binaries must be built with the **static CRT** (`.cargo/config.toml`)
+or they fail on a clean Windows with 0xC0000135 (missing vcruntime140.dll).
+Confirmed: a fresh Win11 VM lacked the VC++ runtime.
 
 ## Goal
 

@@ -44,7 +44,14 @@
 param(
     [string]$IsoPath,
     [string]$VMName = 'RDPWrap-Test',
-    [string]$Path = $(if (Test-Path 'D:\') { 'D:\VMs' } else { "$env:SystemDrive\VMs" }),
+    # Default to the fixed drive with the most free space (a running VM needs a
+    # memory-state file the size of its RAM plus a growing disk), not just D:.
+    [string]$Path = $(
+        $d = Get-PSDrive -PSProvider FileSystem |
+             Where-Object { $_.Root -match '^[A-Za-z]:\\$' -and $_.Free -ge 40GB } |
+             Sort-Object Free -Descending | Select-Object -First 1
+        if ($d) { Join-Path $d.Root 'VMs' } else { "$env:SystemDrive\VMs" }
+    ),
     [int]$MemoryGB = 4,
     [int]$CpuCount = 2,
     [int]$DiskGB = 64,
@@ -88,6 +95,16 @@ if (-not (Test-Path -LiteralPath $IsoPath)) { throw "ISO not found: $IsoPath" }
 
 $null = New-Item -ItemType Directory -Force -Path $Path
 $vhd = Join-Path $Path "$VMName.vhdx"
+
+# Free-space preflight. A running VM needs a memory-state file the size of its
+# RAM, and the install itself grows the (dynamic) VHDX. Require RAM + ~25 GB.
+$driveRoot = [System.IO.Path]::GetPathRoot((Resolve-Path $Path).Path)
+$freeGB = (Get-PSDrive -Name $driveRoot.TrimEnd(':\')).Free / 1GB
+$needGB = $MemoryGB + 25
+if ($freeGB -lt $needGB) {
+    throw ("Not enough free space on {0}: {1:N1} GB free, need ~{2} GB (RAM + install headroom). `
+Pick a bigger drive with -Path, e.g. -Path E:\VMs." -f $driveRoot, $freeGB, $needGB)
+}
 
 # Handle leftovers from a previous run. A failed New-VM can leave an orphan VHDX
 # (New-VM refuses to overwrite it: 0x80070050 'The file exists'), and a VM may

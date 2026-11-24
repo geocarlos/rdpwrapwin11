@@ -1,0 +1,6 @@
+# Statically link the MSVC C runtime into every binary so the tools and the
+# wrapper DLL run on a clean Windows install with no Visual C++ redistributable.
+# Without this, a fresh Windows 11 lacks vcruntime140.dll and the binaries fail
+# to start with 0xC0000135 (STATUS_DLL_NOT_FOUND).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
