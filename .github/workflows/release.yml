@@ -1,0 +1,105 @@
+# Build the release binaries and attach them to a GitHub Release.
+#
+# Trigger: push a tag that matches the workspace version, e.g.
+#   git tag v0.1.0 && git push origin v0.1.0
+# The release is created as a DRAFT so the assets can be checked before it goes
+# public. Tags with a hyphen (v0.2.0-rc1) are marked as pre-releases.
+#
+# Run it by hand (workflow_dispatch) to build and upload the zip as a workflow
+# artifact only, without creating a release.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable, MSVC)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Read workspace version
+        id: ver
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' |
+                Select-Object -First 1).Matches[0].Groups[1].Value
+          if (-not $v) { throw "Could not read version from Cargo.toml" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Check tag matches Cargo.toml version
+        if: github.ref_type == 'tag'
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $want = "v${{ steps.ver.outputs.version }}"
+          # Allow a pre-release suffix on the tag (v0.1.0-rc1 for version 0.1.0).
+          if ($tag -ne $want -and -not $tag.StartsWith("$want-")) {
+            throw "Tag $tag does not match Cargo.toml version $want"
+          }
+
+      # .cargo/config.toml links the C runtime statically, so the binaries run
+      # on a clean Windows 11 with no VC++ redistributable.
+      - name: Build
+        run: cargo build --release --workspace
+
+      - name: Test (INI parser)
+        run: cargo test --release -p rdpwrap-dll
+
+      - name: Package
+        id: pkg
+        run: |
+          $name = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "dev-$("${{ github.sha }}".Substring(0,7))" }
+          $dir  = "rdpwrap-win11-$name-x64"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target\release\rdpwrap.exe, target\release\rdpwrap.dll, target\release\offsetgen.exe $dir
+          # The installer looks for rdpwrap.ini beside rdpwrap.exe.
+          Copy-Item reference\ini\rdpwrap-win11-template.ini "$dir\rdpwrap.ini"
+          Copy-Item README.md, LICENSE $dir
+          Compress-Archive -Path "$dir\*" -DestinationPath "$dir.zip"
+          $hash = (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $dir.zip" | Out-File -Encoding ascii "$dir.zip.sha256"
+          Get-ChildItem $dir | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          } | Out-File -Encoding ascii "$dir\SHA256SUMS.txt"
+          Get-Content "$dir\SHA256SUMS.txt"
+          "zip=$dir.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.zip }}
+          path: |
+            ${{ steps.pkg.outputs.zip }}
+            ${{ steps.pkg.outputs.zip }}.sha256
+
+      - name: Create draft release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $pre = if ($tag.Contains("-")) { "--prerelease" } else { $null }
+          $notes = @"
+          Windows 11 Pro x64 only. Read the README's **Safety** and **Antivirus** sections before installing.
+
+          Microsoft Defender and other antivirus products detect ``rdpwrap.dll`` as ``HackTool:Win32/RDPWrap`` (or similar) and may quarantine it while it downloads or unpacks. See the README for how to add an exclusion.
+
+          Verify the download: ``Get-FileHash .\${{ steps.pkg.outputs.zip }}`` must match the ``.sha256`` file.
+          "@
+          gh release create $tag `
+            "${{ steps.pkg.outputs.zip }}" "${{ steps.pkg.outputs.zip }}.sha256" `
+            --draft --title "$tag" --notes $notes $pre

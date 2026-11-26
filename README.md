@@ -56,6 +56,21 @@ cargo build --release
 # Artifacts in target\release\: offsetgen.exe, rdpwrap.dll, rdpwrap.exe
 ```
 
+### Releases
+
+Pushing a version tag builds the binaries on GitHub Actions and creates a
+**draft** release:
+
+```powershell
+git tag v0.1.0        # must match `version` in Cargo.toml
+git push origin v0.1.0
+```
+
+The zip contains the three binaries, `rdpwrap.ini` (copied from
+[`reference/ini/rdpwrap-win11-template.ini`](reference/ini/)), README, LICENSE,
+and `SHA256SUMS.txt`. Check the draft, then publish it on GitHub. A tag with a
+hyphen (`v0.2.0-rc1`) is marked as a pre-release.
+
 ## Use (in a test VM)
 
 Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM:
@@ -70,7 +85,7 @@ Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM
    rdpwrap diagnose
    rdpwrap install --dry-run
    ```
-3. Add a Microsoft Defender exclusion for `%ProgramFiles%\RDP Wrapper\` (see below).
+3. Add Microsoft Defender exclusions (see [Antivirus](#antivirus)).
 4. From an elevated prompt:
    ```
    rdpwrap install        # confirm, or --yes to skip the prompt
@@ -93,8 +108,8 @@ Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM
 - **Security features are detected and reported, never disabled.** The tool does
   not touch antivirus, HVCI, Smart App Control, or tamper protection.
 - **The real obstacle is antivirus.** Microsoft Defender flags `rdpwrap.dll` as
-  `HackTool:Win32/RDPWrap` by content — signing does not change that. Add an
-  exclusion for the install directory yourself before installing.
+  `HackTool:Win32/RDPWrap` by content — signing does not change that. See
+  [Antivirus](#antivirus).
 - **HVCI (Memory Integrity) does *not* block this.** HVCI enforces *kernel-mode*
   code integrity; `rdpwrap.dll` is a user-mode service DLL, so HVCI being on is
   irrelevant to whether it loads. `diagnose` reports it only for awareness.
@@ -104,6 +119,69 @@ Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM
 - Firewall rules open 3389 on the **Private profile, local subnet only** — never
   all profiles. Keep NLA on and give each remote user their own password-
   protected account in the Remote Desktop Users group.
+
+## Antivirus
+
+Antivirus products detect RDP wrappers by what they do, not by who signed them.
+Microsoft Defender reports `rdpwrap.dll` as **`HackTool:Win32/RDPWrap`**. A
+"HackTool" label means the file can be misused; it does not mean malware was
+found. This tool does not turn off or change any antivirus setting. Adding the
+exclusion is up to you.
+
+### Microsoft Defender
+
+Run these from an elevated PowerShell **before** you download or unpack a
+release, and before `rdpwrap install`:
+
+```powershell
+# Where you unpack the release zip (pick any folder):
+Add-MpPreference -ExclusionPath "C:\Tools\rdpwrap"
+# Where `rdpwrap install` copies rdpwrap.dll; TermService loads it from here:
+Add-MpPreference -ExclusionPath "$env:ProgramFiles\RDP Wrapper"
+```
+
+Excluding only the install folder isn't always enough:
+
+- **The download and unpack step gets scanned too.** If the zip or the files
+  you unpack sit outside an excluded folder (for example in `Downloads`),
+  Defender can quarantine `rdpwrap.dll` before `install` ever runs. Save the
+  zip straight into the excluded folder, or restore the file from
+  *Windows Security → Virus & threat protection → Protection history*.
+- **Add the exclusion first.** If Defender has already quarantined the DLL,
+  adding the exclusion afterwards won't bring the file back. Restore it, or
+  copy it again.
+- **Managed PCs can ignore local exclusions.** If Defender is managed by an
+  organization (Intune or Group Policy), your local exclusions may be ignored
+  or not allowed.
+- **Unsigned files are blocked by SmartScreen.** Downloaded `.exe` files can
+  show "Windows protected your PC". Run `Unblock-File` on the unpacked files,
+  or choose *More info → Run anyway*.
+
+When you uninstall, remove the exclusions:
+
+```powershell
+Remove-MpPreference -ExclusionPath "$env:ProgramFiles\RDP Wrapper", "C:\Tools\rdpwrap"
+```
+
+### Other antivirus products
+
+Most other vendors detect it the same way, under names like `RiskWare`, `PUA`,
+or `HackTool`. Look up how to add a folder or file exclusion in your product's
+documentation and apply it to the same two folders. This project does not
+maintain instructions for other vendors.
+
+### Verifying a download
+
+Each release includes a `.sha256` file for the zip and a `SHA256SUMS.txt` file
+inside it. GitHub Actions builds both from the tagged source
+([`.github/workflows/release.yml`](.github/workflows/release.yml)):
+
+```powershell
+Get-FileHash .\rdpwrap-win11-v0.1.0-x64.zip -Algorithm SHA256
+```
+
+If you don't want to trust prebuilt binaries, build from source (see
+[Build](#build)). Your own build is detected the same way.
 
 ## Non-goals / notes
 
