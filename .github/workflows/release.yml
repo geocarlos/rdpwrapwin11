@@ -69,13 +69,16 @@ jobs:
           # The installer looks for rdpwrap.ini beside rdpwrap.exe.
           Copy-Item reference\ini\rdpwrap-win11-template.ini "$dir\rdpwrap.ini"
           Copy-Item README.md, LICENSE $dir
+          # Hash into a variable first, then write: the sums file must not be in
+          # the folder while it is being enumerated, and must exist before zipping.
+          $sums = Get-ChildItem $dir -File | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $sums | Out-File -Encoding ascii "$dir\SHA256SUMS.txt"
+          $sums
           Compress-Archive -Path "$dir\*" -DestinationPath "$dir.zip"
           $hash = (Get-FileHash "$dir.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  $dir.zip" | Out-File -Encoding ascii "$dir.zip.sha256"
-          Get-ChildItem $dir | ForEach-Object {
-            "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
-          } | Out-File -Encoding ascii "$dir\SHA256SUMS.txt"
-          Get-Content "$dir\SHA256SUMS.txt"
           "zip=$dir.zip" >> $env:GITHUB_OUTPUT
 
       - name: Upload workflow artifact
