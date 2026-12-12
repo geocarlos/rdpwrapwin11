@@ -30,8 +30,9 @@ svchost (TermService) --ServiceDll--> rdpwrap.dll
 
 `termsrv.dll` on disk is never touched, so Windows Update can't break the install
 itself — at worst it ships a new `termsrv.dll` and the old INI section no longer
-matches, at which point the wrapper safely applies nothing (and the installer can
-regenerate a section; see below).
+matches, at which point the wrapper safely applies nothing and `rdpwrap update`
+generates a section for the new build (see
+[After a Windows Update](#after-a-windows-update)).
 
 The only change strictly needed on Pro is lifting the default connection limit
 in `CDefPolicy::Query`; the licensing/SKU parts matter mainly for Home editions
@@ -43,7 +44,7 @@ and ship disabled.
 |-------|--------|---------|
 | [`offsetgen`](crates/offsetgen/) | `offsetgen.exe` | Reads termsrv.dll, fetches its public PDB, resolves the policy functions by name, disassembles them, and **emits a verified INI section** (`--emit-ini`). Read-only. |
 | [`rdpwrap-dll`](crates/rdpwrap-dll/) | `rdpwrap.dll` | The service DLL registered as TermService's `ServiceDll`. Applies the INI-driven patches in memory, with original-byte verification. |
-| [`rdpwrap-cli`](crates/rdpwrap-cli/) | `rdpwrap.exe` | `install` / `uninstall` / `status` / `diagnose`. Configures the service, registry, and firewall; self-generates a section via `offsetgen` when a build is unknown. |
+| [`rdpwrap-cli`](crates/rdpwrap-cli/) | `rdpwrap.exe` | `install` / `uninstall` / `update` / `status` / `diagnose`. Configures the service, registry, and firewall; self-generates a section via `offsetgen` when a build is unknown. |
 
 Each crate has its own README with details.
 
@@ -96,6 +97,42 @@ Helper scripts in [`scripts/`](scripts/) provision a disposable Hyper-V Win11 VM
 5. Validate concurrent sessions, e.g. `mstsc /v:127.0.0.2`. Set `[Main] LogFile`
    in the INI to see which section was applied.
 6. Reverse everything with `rdpwrap uninstall`.
+
+## After a Windows Update
+
+**Symptom:** a second user trying to connect gets *"The number of connections to
+this computer is limited and all connections are in use right now"*, even
+though concurrent sessions worked before.
+
+**Cause:** a cumulative or security update replaced `termsrv.dll` with a new
+build. The INI has no section for that build, so the wrapper patches nothing and
+Windows goes back to its one-session limit. `rdpwrap status` shows
+`Build supported : NO`, and the log (`[Main] LogFile`) shows
+`No INI section [10.0.x.y] for this build; no patch applied`.
+
+**Fix:** one command, from an elevated prompt, in the folder that holds
+`rdpwrap.exe` and `offsetgen.exe`:
+
+```powershell
+rdpwrap update          # confirm, or --yes to skip the prompt; --dry-run to preview
+```
+
+`update`:
+
+1. Checks that the wrapper is installed and reads the running `termsrv.dll`
+   version. If the INI already has a section for it, it stops; there's nothing to do.
+2. Backs up `%ProgramFiles%\RDP Wrapper\rdpwrap.ini` to `rdpwrap.ini.bak`.
+3. Runs `offsetgen --emit-ini` against the new `termsrv.dll`. It downloads the
+   public PDB, which needs internet, into `symcache\` beside the exe. Then it
+   appends the generated `[10.0.x.y]` and `[10.0.x.y-SLInit]` sections.
+4. Restarts TermService. **Active remote sessions are disconnected**; the
+   local console session is not.
+5. Waits a few seconds to confirm TermService is still running. If it isn't, it
+   restores the backup INI and restarts again, which leaves you on single-session RDP
+   rather than broken RDP.
+
+The original-byte guards still apply: if the new build changed the code around
+a patch site, the wrapper refuses to patch rather than crashing.
 
 ## Safety
 

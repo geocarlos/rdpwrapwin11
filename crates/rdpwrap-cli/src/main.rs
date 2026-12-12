@@ -6,6 +6,8 @@
 //!   diagnose   report edition / HVCI / Smart App Control / tamper protection
 //!   install    deploy the wrapper and configure TermService (admin)
 //!   uninstall  restore the stock ServiceDll and remove files (admin)
+//!   update     after a Windows Update, add an INI section for the new
+//!              termsrv.dll build and restart TermService (admin)
 //!
 //! Nothing here disables antivirus, HVCI, Smart App Control, or tamper
 //! protection; it detects and reports them. `termsrv.dll` is never modified.
@@ -39,6 +41,19 @@ enum Cmd {
     Install(InstallArgs),
     /// Restore the stock termsrv.dll ServiceDll and remove files (requires admin).
     Uninstall(UninstallArgs),
+    /// After a Windows Update: generate the INI section for the new termsrv.dll
+    /// build and restart TermService (requires admin).
+    Update(UpdateArgs),
+}
+
+#[derive(Parser)]
+struct UpdateArgs {
+    /// Proceed without the interactive confirmation.
+    #[arg(long)]
+    yes: bool,
+    /// Print what would happen and make no changes.
+    #[arg(long)]
+    dry_run: bool,
 }
 
 #[derive(Parser)]
@@ -85,6 +100,7 @@ fn main() {
         Cmd::Diagnose => cmd_diagnose(),
         Cmd::Install(a) => cmd_install(a),
         Cmd::Uninstall(a) => cmd_uninstall(a),
+        Cmd::Update(a) => cmd_update(a),
     };
     std::process::exit(code);
 }
@@ -319,6 +335,102 @@ fn cmd_uninstall(a: UninstallArgs) -> i32 {
     0
 }
 
+fn cmd_update(a: UpdateArgs) -> i32 {
+    if !a.dry_run {
+        if let Err(c) = require_admin() {
+            return c;
+        }
+    }
+
+    let dll = registry::service_dll().unwrap_or_default();
+    if !dll.to_lowercase().contains("rdpwrap.dll") {
+        eprintln!("[-] The wrapper is not installed (ServiceDll: {dll}). Run `rdpwrap install` first.");
+        return 1;
+    }
+    let ini = deploy::ini_path();
+    if !ini.exists() {
+        eprintln!("[-] {} is missing. Run `rdpwrap install` again.", ini.display());
+        return 1;
+    }
+    let Some(ver) = termsrv::file_version(&termsrv_path()) else {
+        eprintln!("[-] Could not read the termsrv.dll version.");
+        return 1;
+    };
+    if termsrv::ini_has_section(&ini, &ver) {
+        println!("[+] termsrv.dll {ver} already has an INI section. Nothing to do.");
+        let (state, _) = service::termservice_state();
+        if state != service::RUNNING {
+            println!("[!] TermService is {}; try `Restart-Service TermService -Force`.", service::state_name(state));
+        }
+        return 0;
+    }
+
+    let backup = ini.with_extension("ini.bak");
+    println!("[!] termsrv.dll {ver} has no INI section (Windows Update replaced it).");
+    if a.dry_run {
+        println!("\n-- dry run: would perform --");
+        println!("  back up {} -> {}", ini.display(), backup.display());
+        println!("  run offsetgen --emit-ini and append the [{ver}] section");
+        println!("  restart TermService (disconnects active remote sessions)");
+        println!("  restore the backup if TermService does not stay running");
+        return 0;
+    }
+    if !a.yes && !confirm("Generate the section and restart TermService (active remote sessions will drop)?") {
+        println!("Aborted.");
+        return 1;
+    }
+
+    if let Err(e) = std::fs::copy(&ini, &backup) {
+        return fail("back up rdpwrap.ini", e);
+    }
+    println!("[+] Backed up INI -> {}", backup.display());
+    match generate_section_into(&ini) {
+        Ok(true) => println!("[+] Generated INI section for {ver} via offsetgen"),
+        Ok(false) => {
+            eprintln!("[-] offsetgen.exe not found beside rdpwrap.exe; cannot generate a section.");
+            return 1;
+        }
+        Err(e) => {
+            let _ = std::fs::copy(&backup, &ini);
+            return fail(&format!("generate a section for {ver}"), e);
+        }
+    }
+    if !termsrv::ini_has_section(&ini, &ver) {
+        let _ = std::fs::copy(&backup, &ini);
+        eprintln!("[-] offsetgen ran but no [{ver}] section was written; INI restored.");
+        return 1;
+    }
+
+    // A bad section shows up as TermService dying shortly after start.
+    if restart_and_check() {
+        println!("[+] TermService restarted and is running with the new section.");
+        println!("\n[+] Update complete.");
+        cmd_status();
+        return 0;
+    }
+    eprintln!("[-] TermService did not stay running. Restoring the previous INI.");
+    if let Err(e) = std::fs::copy(&backup, &ini) {
+        return fail("restore rdpwrap.ini", e);
+    }
+    if restart_and_check() {
+        eprintln!("[!] Restored. TermService is running without the patch (single session).");
+    } else {
+        eprintln!("[-] TermService is still not running. Run `rdpwrap uninstall` or reboot.");
+    }
+    1
+}
+
+/// Restart TermService, give the patched service a few seconds to fail, and
+/// report whether it is still running.
+fn restart_and_check() -> bool {
+    if let Err(e) = service::restart_termservice() {
+        eprintln!("[!] Restart failed: {e}");
+        return false;
+    }
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    service::termservice_state().0 == service::RUNNING
+}
+
 fn fail(what: &str, err: impl std::fmt::Display) -> i32 {
     eprintln!("[-] {what}: {err}");
     1
@@ -339,6 +451,8 @@ fn generate_section_into(ini_path: &std::path::Path) -> Result<bool, String> {
     let status = std::process::Command::new(&offsetgen)
         .arg("--dll")
         .arg(termsrv_path())
+        .arg("--symcache")
+        .arg(exe_dir.join("symcache"))
         .arg("--emit-ini")
         .arg("--out")
         .arg(&tmp)

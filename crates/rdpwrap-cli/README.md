@@ -11,12 +11,19 @@ rdpwrap status        # read-only: TermService host, ServiceDll, service state,
 rdpwrap diagnose      # read-only: edition, HVCI, Smart App Control, tamper protection
 rdpwrap install       # admin: deploy wrapper + configure TermService + firewall
 rdpwrap uninstall     # admin: restore stock ServiceDll, remove files, remove rules
+rdpwrap update        # admin: after a Windows Update, add the INI section for the
+                      #        new termsrv.dll build and restart TermService
 ```
 
-`status` and `diagnose` need no elevation and change nothing. `install` and
-`uninstall` require an elevated prompt and ask for confirmation (skip with
-`--yes`). Both accept `--dry-run` to print exactly what they would do and make no
-changes.
+`status` and `diagnose` need no elevation and change nothing. `install`,
+`uninstall` and `update` require an elevated prompt and ask for confirmation (skip
+with `--yes`). All three accept `--dry-run` to print exactly what they would do
+and make no changes.
+
+`update` backs up the deployed INI, runs `offsetgen --emit-ini` (beside the exe;
+symbols cached in `symcache\` beside the exe), appends the section, and restarts
+TermService. If the service doesn't stay running it restores the backup. See
+[After a Windows Update](../../README.md#after-a-windows-update).
 
 Install options: `--dll <path>` / `--ini <path>` (default: beside the exe),
 `--no-firewall`. Uninstall options: `--keep-firewall`.
